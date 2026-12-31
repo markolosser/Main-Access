@@ -1990,7 +1990,7 @@ function renderRoomBeds(h){
         const requested=detail.requested_at?new Date(detail.requested_at).toLocaleString("ar-EG"):"—";
         const expiry=detail.booking_status==="pending"&&detail.expires_at?'<p class="notice">ينتهي الحجز المؤقت: '+new Date(detail.expires_at).toLocaleString("ar-EG")+'</p>':"";
         const field=(label,value)=>'<div class="booking-profile-field"><small>'+label+'</small><strong>'+safe(value||"غير مضاف")+'</strong></div>';
-        const studyDetails=profile?'<div class="booking-profile-grid">'+field("الجامعة",profile.university)+field("الكلية",profile.faculty)+field("الفرقة الدراسية",profile.study_year)+'</div>': '<p class="notice">بيانات شريك السكن الدراسية غير متاحة حاليًا.</p>';
+        const studyDetails=profile?'<div class="booking-profile-grid">'+field("الجامعة",profile.university)+field("الكلية",profile.faculty)+field("المحافظة",profile.governorate)+field("الفرقة الدراسية",profile.study_year)+'</div>': '<p class="notice">بيانات شريك السكن الدراسية غير متاحة حاليًا.</p>';
         $("bookingPersonContent").innerHTML=
           '<div class="details-section">'+
             '<div class="booking-profile-head"><div class="booking-profile-avatar" style="display:grid;place-items:center;font-size:30px">🎓</div><div><h3>بيانات شريك السكن</h3><small>بيانات دراسية مجهولة الهوية</small></div></div>'+
@@ -2002,6 +2002,8 @@ function renderRoomBeds(h){
     $("detailsContent").querySelectorAll("[data-book-bed]").forEach(button=>{
       button.addEventListener("click",async()=>{
         if(!currentUser){setAuthMessage("سجّل الدخول بحساب الطالب أولًا لطلب الحجز.");window.openModal("authModal");return;}
+        const requesterGender=currentUser.user_metadata?.gender_type||myRoommateProfile?.gender_type;
+        if(requesterGender==="male_students"&&h.gender_type==="female_students"&&!window.confirm("هل أنت متأكد من هذا الإجراء؟ هذا السكن مخصص للطالبات."))return;
         button.disabled=true;button.textContent="جارٍ إرسال الطلب...";
         const {data,error}=await client.rpc("request_bed_booking",{p_bed_id:button.dataset.bookBed});
         if(error){alert(error.message||"تعذر إرسال طلب الحجز.");button.disabled=false;button.textContent="اطلب حجز السرير";return;}
