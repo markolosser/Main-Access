@@ -5,6 +5,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Sakan | سَكَن</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<meta name="theme-color" content="#0b1a32">
 <meta name="description" content="سكن - منصتك لاكتشاف السكن الطلابي والعثور على شريك السكن المناسب.">
 <meta name="application-name" content="Sakan">
 <meta property="og:site_name" content="Sakan">
@@ -274,6 +276,18 @@ header,main,footer{position:relative;z-index:2}
 @media(prefers-reduced-motion:reduce){.starfield:before,.starfield:after{animation:none}}
 .modal-header{display:flex;justify-content:space-between;margin-bottom:20px}
 .close{background:none;border:0;color:white;font-size:25px}
+.account-profile-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:14px 0}
+.account-profile-field{padding:12px;border:1px solid var(--border);border-radius:12px;background:#ffffff08}
+.account-profile-field small{display:block;color:var(--muted);font-size:11px;margin-bottom:5px}
+.account-profile-field strong{font-size:13px;overflow-wrap:anywhere}
+.account-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.account-actions .btn{flex:1}
+.account-notifications{margin-top:18px}
+.account-notification-list{display:grid;gap:8px;margin-top:10px}
+.account-notification{padding:11px 12px;border-radius:12px;border:1px solid var(--border);background:#ffffff08;font-size:13px}
+.account-notification.unread{border-color:#f3c96988;background:#f3c96912}
+.notification-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#f3c969;margin-inline-start:5px;vertical-align:middle}
+@media(max-width:480px){.account-profile-grid{grid-template-columns:1fr}}
 .form-group{margin-bottom:14px}
 .form-group label{display:block;font-size:13px;margin-bottom:6px;color:var(--muted)}
 .form-group input,.form-group select,.form-group textarea{
@@ -1282,6 +1296,20 @@ mask-image:linear-gradient(135deg,transparent 5%,#000 45%,#000 100%)}
   <div id="bookingPersonContent"></div>
  </div>
 </div>
+<div class="modal" id="accountModal" onclick="backdropClose(event,'accountModal')">
+ <div class="modal-content">
+  <div class="modal-header"><h2>حسابي</h2><button class="close" onclick="closeModal('accountModal')">×</button></div>
+  <div id="accountProfile"></div>
+  <div class="account-actions">
+   <button class="btn btn-outline" id="enableNotificationsBtn" type="button">تفعيل إشعارات الهاتف</button>
+   <button class="btn btn-outline" id="accountSignOutBtn" type="button">تسجيل الخروج</button>
+  </div>
+  <div class="account-notifications">
+   <h3>الإشعارات</h3>
+   <div id="accountNotificationList" class="account-notification-list"></div>
+  </div>
+ </div>
+</div>
 
 <script>
 const starterHouses = [
@@ -1473,6 +1501,7 @@ function openAdminDemo(){
   let loadedHouses = [];
   let requestSequence = 0;
   let lastEmailResendAt = 0;
+  let bookingNotificationChannel = null;
 
   const $ = (id) => document.getElementById(id);
   let mainCaptchaToken=null,mainCaptchaWidgetId=null;
@@ -1534,6 +1563,88 @@ function openAdminDemo(){
     el.style.color = isError ? "#ff9b9b" : "var(--muted)";
   }
 
+  function notificationStorageKey() {
+    return currentUser ? "sakan_notifications_" + currentUser.id : "sakan_notifications_guest";
+  }
+
+  function getNotifications() {
+    try { return JSON.parse(localStorage.getItem(notificationStorageKey()) || "[]"); }
+    catch (_) { return []; }
+  }
+
+  function saveNotifications(items) {
+    localStorage.setItem(notificationStorageKey(), JSON.stringify(items.slice(0, 30)));
+  }
+
+  function renderNotifications() {
+    const list = $("accountNotificationList");
+    if (!list) return;
+    const items = getNotifications();
+    list.innerHTML = items.length ? items.map(item =>
+      '<div class="account-notification '+(!item.read?"unread":"")+'">'+
+        safe(item.title)+(!item.read?'<span class="notification-dot"></span>':"")+
+        '<p style="margin:5px 0 0;color:var(--muted);font-size:12px">'+safe(item.message)+"</p>"+
+      '</div>'
+    ).join("") : '<div class="empty">لا توجد إشعارات حتى الآن.</div>';
+  }
+
+  function addNotification(title, message) {
+    const items = getNotifications();
+    const item = {id:Date.now()+"_"+Math.random().toString(36).slice(2),title,message,read:false,created_at:new Date().toISOString()};
+    saveNotifications([item,...items]);
+    renderNotifications();
+    if ("Notification" in window && Notification.permission === "granted") {
+      try { new Notification(title, {body:message,icon:"./assets/sakan-logo.jpg",tag:item.id}); }
+      catch (_) {}
+    }
+  }
+
+  window.sakanOpenAccount = async () => {
+    if (!currentUser) {
+      setAuthMode("login");
+      window.openModal("authModal");
+      return;
+    }
+    const meta = currentUser.user_metadata || {};
+    const {data:profileRows}=await client.from("profiles").select("display_name,phone,user_type").eq("id",currentUser.id).maybeSingle();
+    const profile = profileRows || {};
+    const field = (label, value) => '<div class="account-profile-field"><small>'+label+'</small><strong>'+safe(value||"غير مضاف")+'</strong></div>';
+    $("accountProfile").innerHTML =
+      '<div class="account-profile-grid">'+
+      field("الاسم",profile.display_name||meta.display_name)+
+      field("البريد الإلكتروني",currentUser.email)+
+      field("رقم التواصل",profile.phone)+
+      field("الجامعة",meta.university)+
+      field("الكلية",meta.faculty)+
+      field("المحافظة",meta.governorate)+
+      field("الفرقة الدراسية",meta.study_year)+
+      field("النوع",meta.gender_type==="female_students"?"طالبة":meta.gender_type==="male_students"?"طالب":"غير مضاف")+
+      '</div>';
+    const items=getNotifications().map(item=>({...item,read:true}));
+    saveNotifications(items);
+    renderNotifications();
+    window.openModal("accountModal");
+  };
+
+  $("enableNotificationsBtn")?.addEventListener("click", async () => {
+    if (!("Notification" in window)) {
+      alert("متصفحك لا يدعم إشعارات المتصفح.");
+      return;
+    }
+    const permission = await Notification.requestPermission();
+    if (permission === "granted") {
+      alert("تم تفعيل إشعارات السكن.");
+      addNotification("الإشعارات مفعلة", "ستظهر لك تحديثات الحجوزات والإجراءات المهمة.");
+    } else alert("لم يتم تفعيل الإشعارات. يمكنك تفعيلها من إعدادات المتصفح.");
+  });
+
+  $("accountSignOutBtn")?.addEventListener("click", async () => {
+    if (!window.confirm("هل أنت متأكد من تسجيل الخروج من حسابك؟")) return;
+    const {error}=await client.auth.signOut();
+    if(error)alert("تعذر تسجيل الخروج: "+error.message);
+    else window.closeModal("accountModal");
+  });
+
   function setAuthMode(mode) {
     authMode = mode;
     $("authTitle").textContent = mode === "signup" ? "إنشاء حساب في سَكَن" : "تسجيل الدخول إلى سَكَن";
@@ -1552,9 +1663,7 @@ function openAdminDemo(){
   window.sakanToggleAuth = () => setAuthMode(authMode === "login" ? "signup" : "login");
   window.sakanAuthNav = async () => {
     if (currentUser) {
-      if (!window.confirm("هل أنت متأكد من تسجيل الخروج من حسابك؟")) return;
-      const { error } = await client.auth.signOut();
-      if (error) alert("تعذر تسجيل الخروج: " + error.message);
+      await window.sakanOpenAccount?.();
       return;
     }
     setAuthMode("login");
@@ -1569,8 +1678,22 @@ function openAdminDemo(){
 
   async function handleSession(session) {
     currentUser = session?.user ?? null;
+    if (bookingNotificationChannel) {
+      await client.removeChannel(bookingNotificationChannel);
+      bookingNotificationChannel = null;
+    }
+    if (currentUser) {
+      bookingNotificationChannel = client.channel("booking-notifications-"+currentUser.id)
+        .on("postgres_changes",{event:"UPDATE",schema:"public",table:"bookings",filter:"requester_id=eq."+currentUser.id},payload=>{
+          const booking=payload.new||{};
+          if(booking.status==="confirmed")addNotification("تم تأكيد حجزك","وافق المدير على طلب الحجز الخاص بك.");
+          if(booking.status==="rejected")addNotification("تم رفض طلب الحجز","راجع تفاصيل الحجز والسبب إن كان متاحًا.");
+          if(booking.status==="expired")addNotification("انتهت مهلة الحجز","تم تحرير السرير المحجوز مؤقتًا.");
+        })
+        .subscribe();
+    }
     const authButton = $("authNavBtn");
-    if (authButton) authButton.textContent = currentUser ? "تسجيل الخروج" : "تسجيل الدخول";
+    if (authButton) authButton.textContent = currentUser ? "حسابي" : "تسجيل الدخول";
     const adminButton = $("adminNavBtn");
     if (adminButton) adminButton.style.display = "none";
 
@@ -1959,7 +2082,8 @@ function renderRoomBeds(h){
     const stateText={available:"متاح",negotiating:"تم التفاوض بالفعل",rented:"تم البيع / التأجير",full:"اكتمل العدد ولا توجد أماكن شاغرة",paused:"الإعلان موقوف مؤقتًا"}[h.availability_status]||"متاح";const isClosed=["negotiating","rented","full","paused"].includes(h.availability_status);const capacityText=h.spots_available!=null?"الأماكن المتبقية: "+h.spots_available:"عدد الأماكن غير محدد";
     const genderLabel=h.gender_type==="male_students"?'👨‍🎓 طلاب':h.gender_type==="female_students"?'👩‍🎓 طالبات':"";
     const listingUrl = window.location.origin + window.location.pathname + "#listing-" + encodeURIComponent(h.id);
-    const whatsappText = encodeURIComponent(listingUrl);
+    const whatsappMessage = listingUrl;
+    const whatsappText = encodeURIComponent(whatsappMessage);
     const whatsappUrl = "https://wa.me/" + SAKAN_CONTACT_PHONE + "?text=" + whatsappText;
     $("detailsContent").innerHTML =
       '<div class="details-inner">' +
@@ -2007,6 +2131,7 @@ function renderRoomBeds(h){
         button.disabled=true;button.textContent="جارٍ إرسال الطلب...";
         const {data,error}=await client.rpc("request_bed_booking",{p_bed_id:button.dataset.bookBed});
         if(error){alert(error.message||"تعذر إرسال طلب الحجز.");button.disabled=false;button.textContent="اطلب حجز السرير";return;}
+        addNotification("تم إرسال طلب الحجز","تم إرسال طلب الحجز إلى الإدارة ومتابعة حالته من حجوزاتي.");
         alert("تم إرسال طلب الحجز بنجاح. السرير محجوز مؤقتًا لمدة 24 ساعة لحين موافقة المدير.");
         await loadHouses();await window.sakanShowDetails(h.id);
       });
@@ -2282,6 +2407,16 @@ function renderRoomBeds(h){
     showPage(routeByHash[location.hash] || "home", false);
   }
 })();
+</script>
+
+<script>
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js").catch(error=>{
+      console.warn("Could not register the Sakan service worker:",error);
+    });
+  });
+}
 </script>
 
 </body>
