@@ -1476,7 +1476,28 @@ function openAdminDemo(){
 
   const $ = (id) => document.getElementById(id);
   let mainCaptchaToken=null,mainCaptchaWidgetId=null;
-  window.sakanEnsureMainCaptcha=()=>{if(!window.turnstile)return false;if(mainCaptchaWidgetId===null)mainCaptchaWidgetId=window.turnstile.render("#sakanMainCaptcha",{sitekey:"0x4AAAAAAG_IbZ-ppT7b822t",appearance:"interaction-only",retry:"auto","refresh-expired":"auto",callback:token=>{mainCaptchaToken=token;setAuthMessage("");},"expired-callback":()=>{mainCaptchaToken=null;},"error-callback":()=>{mainCaptchaToken=null;setAuthMessage("تعذر تحميل اختبار الحماية. حدّث الصفحة وحاول مرة أخرى.",true);}});return true};
+  window.sakanEnsureMainCaptcha=()=>{
+   if(!window.turnstile)return false;
+   if(mainCaptchaWidgetId!==null)return true;
+   try{
+    mainCaptchaWidgetId=window.turnstile.render("#sakanMainCaptcha",{sitekey:"0x4AAAAAAG_IbZ-ppT7b822t",appearance:"interaction-only",retry:"auto","refresh-expired":"auto",callback:token=>{mainCaptchaToken=token;setAuthMessage("");},"expired-callback":()=>{mainCaptchaToken=null;},"error-callback":()=>{mainCaptchaToken=null;setAuthMessage("تعذر تحميل اختبار الحماية. حدّث الصفحة وحاول مرة أخرى.",true);}});
+    return true;
+   }catch(error){
+    console.error("Could not render the Sakan protection test:",error);
+    setAuthMessage("تعذر تحميل اختبار الحماية. حدّث الصفحة وحاول مرة أخرى.",true);
+    return false;
+   }
+  };
+  async function waitForMainCaptcha(timeoutMs=15000){
+   if(mainCaptchaToken)return mainCaptchaToken;
+   if(!window.sakanEnsureMainCaptcha())setAuthMessage("جارٍ تحميل اختبار الحماية...");
+   const started=Date.now();
+   while(Date.now()-started<timeoutMs){
+    if(mainCaptchaToken)return mainCaptchaToken;
+    await new Promise(resolve=>setTimeout(resolve,100));
+   }
+   return null;
+  }
   function resetMainCaptcha(){mainCaptchaToken=null;if(window.turnstile&&mainCaptchaWidgetId!==null)window.turnstile.reset(mainCaptchaWidgetId)}
   const safe = (value) => window.escapeHTML ? window.escapeHTML(value) : String(value ?? "");
   const typeArabic = (type) => ({ apartment: "شقة", room: "غرفة", bed: "سرير" }[type] || type);
@@ -1605,8 +1626,8 @@ function openAdminDemo(){
     submit.disabled = true;
     setAuthMessage("جارٍ الاتصال...");
     try {
-      if(!window.sakanEnsureMainCaptcha()||!mainCaptchaToken)throw new Error("أكمل اختبار الحماية أولًا قبل المتابعة.");
-      const captchaToken=mainCaptchaToken;
+      const captchaToken=await waitForMainCaptcha();
+      if(!captchaToken)throw new Error("تعذر تحميل اختبار الحماية. حدّث الصفحة وحاول مرة أخرى.");
       if (authMode === "signup") {
         const displayName = form.elements.display_name.value.trim();
         if (displayName.length < 2) throw new Error("اكتب اسمًا صحيحًا.");

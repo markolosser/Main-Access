@@ -143,7 +143,28 @@ input,select,textarea{width:100%;padding:10px;border:1px solid var(--line);borde
 (() => {
  const client=window.supabase.createClient(window.SAKAN_SUPABASE_URL,window.SAKAN_SUPABASE_PUBLISHABLE_KEY);
  let adminCaptchaToken=null,adminCaptchaWidgetId=null;
- window.sakanEnsureAdminCaptcha=()=>{if(!window.turnstile)return false;if(adminCaptchaWidgetId===null)adminCaptchaWidgetId=window.turnstile.render("#sakanAdminCaptcha",{sitekey:"0x4AAAAAAG_IbZ-ppT7b822t",callback:token=>{adminCaptchaToken=token;message("");},"expired-callback":()=>{adminCaptchaToken=null;},"error-callback":()=>{adminCaptchaToken=null;message("تعذر تحميل اختبار الحماية. حدّث الصفحة وحاول مرة أخرى.",true);}});return true};
+ window.sakanEnsureAdminCaptcha=()=>{
+  if(!window.turnstile)return false;
+  if(adminCaptchaWidgetId!==null)return true;
+  try{
+   adminCaptchaWidgetId=window.turnstile.render("#sakanAdminCaptcha",{sitekey:"0x4AAAAAAG_IbZ-ppT7b822t",callback:token=>{adminCaptchaToken=token;message("");},"expired-callback":()=>{adminCaptchaToken=null;},"error-callback":()=>{adminCaptchaToken=null;message("تعذر تحميل اختبار الحماية. حدّث الصفحة وحاول مرة أخرى.",true);}});
+   return true;
+  }catch(error){
+   console.error("Could not render the Sakan protection test:",error);
+   message("تعذر تحميل اختبار الحماية. حدّث الصفحة وحاول مرة أخرى.",true);
+   return false;
+  }
+ };
+ async function waitForAdminCaptcha(timeoutMs=15000){
+  if(adminCaptchaToken)return adminCaptchaToken;
+  if(!window.sakanEnsureAdminCaptcha())message("جارٍ تحميل اختبار الحماية...");
+  const started=Date.now();
+  while(Date.now()-started<timeoutMs){
+   if(adminCaptchaToken)return adminCaptchaToken;
+   await new Promise(resolve=>setTimeout(resolve,100));
+  }
+  return null;
+ }
  function resetAdminCaptcha(){adminCaptchaToken=null;if(window.turnstile&&adminCaptchaWidgetId!==null)window.turnstile.reset(adminCaptchaWidgetId)}
  const $=id=>document.getElementById(id); const adminTabs=document.querySelector(".admin-tabs");
  if(adminTabs){
@@ -180,8 +201,9 @@ input,select,textarea{width:100%;padding:10px;border:1px solid var(--line);borde
  $("recoveryRequestForm").addEventListener("submit",async e=>{
   e.preventDefault();const form=e.currentTarget;const btn=$("recoveryRequestSubmit");btn.disabled=true;message("جارٍ إرسال رابط الاستعادة...");
   const email=form.elements.email.value.trim();const redirectTo="https://sakan.top"+window.location.pathname+"?flow=recovery";
-  if(!window.sakanEnsureAdminCaptcha()||!adminCaptchaToken){message("أكمل اختبار الحماية أولًا.",true);btn.disabled=false;return;}
-   const {error}=await client.auth.resetPasswordForEmail(email,{redirectTo,captchaToken:adminCaptchaToken});
+  const captchaToken=await waitForAdminCaptcha();
+  if(!captchaToken){message("تعذر تحميل اختبار الحماية. حدّث الصفحة وحاول مرة أخرى.",true);btn.disabled=false;return;}
+   const {error}=await client.auth.resetPasswordForEmail(email,{redirectTo,captchaToken});
    resetAdminCaptcha();
   if(error)message("تعذر إرسال الرابط: "+error.message,true);else message("تم إرسال رابط الاستعادة إن كان البريد مسجلًا. افتح الرسالة.");
   btn.disabled=false;
@@ -197,8 +219,10 @@ input,select,textarea{width:100%;padding:10px;border:1px solid var(--line);borde
  });
 
  if(location.hash.includes("error="))message("رابط الاستعادة غير صالح أو انتهت صلاحيته. اطلب رابطًا جديدًا.",true);
- $("loginForm").addEventListener("submit",async e=>{e.preventDefault();const f=e.currentTarget;$("loginSubmit").disabled=true;message("جارٍ تسجيل الدخول...");if(!window.sakanEnsureAdminCaptcha()||!adminCaptchaToken){message("أكمل اختبار الحماية أولًا.",true);$("loginSubmit").disabled=false;return;}
-  const {error}=await client.auth.signInWithPassword({email:f.elements.email.value.trim(),password:f.elements.password.value,options:{captchaToken:adminCaptchaToken}});
+ $("loginForm").addEventListener("submit",async e=>{e.preventDefault();const f=e.currentTarget;$("loginSubmit").disabled=true;message("جارٍ تسجيل الدخول...");
+  const captchaToken=await waitForAdminCaptcha();
+  if(!captchaToken){message("تعذر تحميل اختبار الحماية. حدّث الصفحة وحاول مرة أخرى.",true);$("loginSubmit").disabled=false;return;}
+  const {error}=await client.auth.signInWithPassword({email:f.elements.email.value.trim(),password:f.elements.password.value,options:{captchaToken}});
   if(error)message(error.message,true);else await checkSession();resetAdminCaptcha();$("loginSubmit").disabled=false;
  });
  async function checkSession(){
