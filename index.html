@@ -2082,12 +2082,7 @@ function renderRoomBeds(h){
     const stateText={available:"متاح",negotiating:"تم التفاوض بالفعل",rented:"تم البيع / التأجير",full:"اكتمل العدد ولا توجد أماكن شاغرة",paused:"الإعلان موقوف مؤقتًا"}[h.availability_status]||"متاح";const isClosed=["negotiating","rented","full","paused"].includes(h.availability_status);const capacityText=h.spots_available!=null?"الأماكن المتبقية: "+h.spots_available:"عدد الأماكن غير محدد";
     const genderLabel=h.gender_type==="male_students"?'👨‍🎓 طلاب':h.gender_type==="female_students"?'👩‍🎓 طالبات':"";
     const listingUrl = window.location.origin + window.location.pathname + "#listing-" + encodeURIComponent(h.id);
-    const whatsappMessage =
-      "مرحبًا، أنا مهتم بالسكن:\n"+
-      "السكن: "+h.title+"\n"+
-      "المكان: "+(h.location||"غير محدد")+"\n"+
-      "السعر: "+h.price.toLocaleString("ar-EG")+" جنيه شهريًا\n"+
-      "الرابط المباشر للوحدة: "+listingUrl;
+    const whatsappMessage = listingUrl;
     const whatsappText = encodeURIComponent(whatsappMessage);
     const whatsappUrl = "https://wa.me/" + SAKAN_CONTACT_PHONE + "?text=" + whatsappText;
     $("detailsContent").innerHTML =
