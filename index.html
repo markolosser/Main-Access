@@ -151,6 +151,11 @@ section{padding:65px 0}
 .details-gallery{display:block;position:relative;aspect-ratio:16/9;overflow:hidden;border-radius:14px;background:#061326}
 .details-gallery img,.details-gallery video{display:block;width:100%;height:100%;object-fit:contain;border:0;border-radius:0;cursor:zoom-in}
 .details-gallery .gallery-arrow{width:44px;height:44px;font-size:26px}
+.house-gallery.details-gallery{display:block;position:relative;width:100%;height:auto;aspect-ratio:16/9;overflow:hidden;border-radius:14px;background:#061326;margin-bottom:22px}
+.house-gallery.details-gallery .gallery-slide{position:absolute;inset:0;width:100%;height:100%;display:block}
+.house-gallery.details-gallery .gallery-slide[hidden]{display:none}
+.house-gallery.details-gallery img,.house-gallery.details-gallery video{display:block;width:100%;height:100%;max-width:100%;object-fit:contain!important;background:#061326;border:0;border-radius:0;padding:0}
+@media(max-width:600px){.house-gallery.details-gallery{aspect-ratio:4/3;height:auto}.house-gallery.details-gallery img,.house-gallery.details-gallery video{height:100%}}
 @media(max-width:600px){.house-img{height:auto;aspect-ratio:16/9}.house-gallery{height:100%}.details-gallery{height:auto;aspect-ratio:16/9}.details-gallery img,.details-gallery video{height:100%}}
 .house-img .price{
   position:absolute;bottom:12px;right:12px;
@@ -1693,10 +1698,21 @@ function openAdminDemo(){
         const count=gallery.querySelector("[data-gallery-count]");
         if(count)count.textContent=(index+1)+" / "+slides.length;
       };
-      gallery.querySelector("[data-gallery-prev]")?.addEventListener("click",e=>{e.stopPropagation();show(index-1)});
-      gallery.querySelector("[data-gallery-next]")?.addEventListener("click",e=>{e.stopPropagation();show(index+1)});
+      const isDetailsGallery=gallery.classList.contains("details-gallery");
+      let autoplayTimer=null;
+      const restartAutoplay=()=>{
+        if(autoplayTimer)clearInterval(autoplayTimer);
+        if(isDetailsGallery && slides.length>1){
+          autoplayTimer=setInterval(()=>{
+            if(!document.hidden && gallery.isConnected && gallery.closest(".modal")?.classList.contains("show")) show(index+1);
+          },4000);
+        }
+      };
+      gallery.querySelector("[data-gallery-prev]")?.addEventListener("click",e=>{e.stopPropagation();show(index-1);restartAutoplay()});
+      gallery.querySelector("[data-gallery-next]")?.addEventListener("click",e=>{e.stopPropagation();show(index+1);restartAutoplay()});
       gallery.addEventListener("touchstart",e=>{startX=e.changedTouches[0].clientX},{passive:true});
-      gallery.addEventListener("touchend",e=>{const dx=e.changedTouches[0].clientX-startX;if(Math.abs(dx)>45)show(index+(dx<0?1:-1))},{passive:true});
+      gallery.addEventListener("touchend",e=>{const dx=e.changedTouches[0].clientX-startX;if(Math.abs(dx)>45){show(index+(dx<0?1:-1));restartAutoplay()}},{passive:true});
+      if(isDetailsGallery)restartAutoplay();
       gallery.querySelectorAll("img").forEach(img=>img.addEventListener("click",()=>window.open(img.currentSrc||img.src,"_blank","noopener,noreferrer")));
       gallery.querySelectorAll("video").forEach(video=>video.addEventListener("click",()=>{if(video.paused)video.play();else video.pause()}));
     });
@@ -1921,11 +1937,12 @@ function renderRoomBeds(h){
       : '<p>لم تتم إضافة مميزات محددة.</p>';
     const stateText={available:"متاح",negotiating:"تم التفاوض بالفعل",rented:"تم البيع / التأجير",full:"اكتمل العدد ولا توجد أماكن شاغرة",paused:"الإعلان موقوف مؤقتًا"}[h.availability_status]||"متاح";const isClosed=["negotiating","rented","full","paused"].includes(h.availability_status);const capacityText=h.spots_available!=null?"الأماكن المتبقية: "+h.spots_available:"عدد الأماكن غير محدد";
     const genderLabel=h.gender_type==="male_students"?'👨‍🎓 طلاب':h.gender_type==="female_students"?'👩‍🎓 طالبات':"";
-    const whatsappText = encodeURIComponent("مرحبًا، أنا مهتم بالسكن: " + h.title + " - " + h.location + ". ممكن تفاصيل أكتر؟");
+    const listingUrl = window.location.origin + window.location.pathname + "#listing-" + encodeURIComponent(h.id);
+    const whatsappText = encodeURIComponent(listingUrl);
     const whatsappUrl = "https://wa.me/" + SAKAN_CONTACT_PHONE + "?text=" + whatsappText;
     $("detailsContent").innerHTML =
       '<div class="details-inner">' +
-        '<div class="details-gallery">' + (gallery || '<p class="notice">لا توجد صور أو فيديوهات مضافة لهذا السكن.</p>') + '</div>' +
+        (gallery || '<div class="details-gallery">لا توجد صور أو فيديوهات مضافة لهذا السكن.</div>') +
         '<div class="details-heading"><div><h2>' + safe(h.title) + '</h2>' + (genderLabel?'<span class="listing-gender-badge details-gender-badge ' + (h.gender_type==="male_students"?"male":"female") + '">' + genderLabel + '</span>':'') + '<p class="details-location">📍 ' + safe(h.location) + '</p></div>' +
         '<div class="details-price">' + h.price.toLocaleString("ar-EG") + ' جنيه <small>/ شهريًا</small></div></div>' +
         '<div class="details-specs">' +
@@ -1977,7 +1994,8 @@ function renderRoomBeds(h){
 
   // Direct phone and WhatsApp contact: no sign-in or contact_requests insert is required.
   window.sakanContactOwner = (listing) => {
-    const message = encodeURIComponent("مرحبًا، أنا مهتم بالسكن: " + listing.title + " - " + listing.location + ". ممكن تفاصيل أكتر؟");
+    const listingUrl = window.location.origin + window.location.pathname + "#listing-" + encodeURIComponent(listing.id);
+    const message = encodeURIComponent(listingUrl);
     window.open("https://wa.me/" + SAKAN_CONTACT_PHONE + "?text=" + message, "_blank", "noopener,noreferrer");
   };
 
@@ -2217,8 +2235,29 @@ function renderRoomBeds(h){
     showPage(page);
   });
   window.addEventListener("popstate", () => showPage(routeByHash[location.hash] || "home", false));
-  window.addEventListener("hashchange", () => showPage(routeByHash[location.hash] || "home", false));
-  showPage(routeByHash[location.hash] || "home", false);
+  window.addEventListener("hashchange", async () => {
+    const listingMatch = location.hash.match(/^#listing-(.+)$/);
+    if(listingMatch){
+      showPage("houses", false);
+      await loadHouses();
+      const listingId=decodeURIComponent(listingMatch[1]);
+      const found=loadedHouses.find(item=>String(item.id)===listingId);
+      if(found) await window.sakanShowDetails(found.id);
+      return;
+    }
+    showPage(routeByHash[location.hash] || "home", false);
+  });
+  const initialListingMatch=location.hash.match(/^#listing-(.+)$/);
+  if(initialListingMatch){
+    showPage("houses", false);
+    loadHouses().then(()=>{
+      const listingId=decodeURIComponent(initialListingMatch[1]);
+      const found=loadedHouses.find(item=>String(item.id)===listingId);
+      if(found) window.sakanShowDetails(found.id);
+    });
+  } else {
+    showPage(routeByHash[location.hash] || "home", false);
+  }
 })();
 </script>
 
