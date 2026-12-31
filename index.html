@@ -142,6 +142,16 @@ section{padding:65px 0}
   font-size:65px;overflow:hidden;
 }
 .house-img img{width:100%;height:100%;object-fit:contain;background:#071326;padding:5px}
+.house-gallery{position:relative;width:100%;height:100%;aspect-ratio:16/9;overflow:hidden;background:#061326;display:flex;align-items:center;justify-content:center}
+.house-gallery img,.house-gallery video{width:100%;height:100%;object-fit:contain;background:#061326;padding:0;cursor:zoom-in}
+.gallery-arrow{position:absolute;top:50%;transform:translateY(-50%);z-index:3;border:1px solid #ffffff55;background:#071326c9;color:#fff;width:36px;height:36px;border-radius:50%;font-size:22px;display:grid;place-items:center;line-height:1}
+.gallery-arrow.prev{right:10px}.gallery-arrow.next{left:10px}
+.gallery-count{position:absolute;bottom:10px;left:10px;z-index:3;padding:4px 9px;border-radius:20px;background:#071326d9;color:#fff;font-size:12px;font-weight:800;direction:ltr}
+.house-gallery.single .gallery-arrow,.house-gallery.single .gallery-count{display:none}
+.details-gallery{display:block;position:relative;aspect-ratio:16/9;overflow:hidden;border-radius:14px;background:#061326}
+.details-gallery img,.details-gallery video{display:block;width:100%;height:100%;object-fit:contain;border:0;border-radius:0;cursor:zoom-in}
+.details-gallery .gallery-arrow{width:44px;height:44px;font-size:26px}
+@media(max-width:600px){.house-img{height:auto;aspect-ratio:16/9}.house-gallery{height:100%}.details-gallery{height:auto;aspect-ratio:16/9}.details-gallery img,.details-gallery video{height:100%}}
 .house-img .price{
   position:absolute;bottom:12px;right:12px;
   background:var(--gold);color:#15223a;
@@ -1663,6 +1673,35 @@ function openAdminDemo(){
   }
   $("refreshMyBookings")?.addEventListener("click",loadMyBookings);
 
+  function galleryMarkup(items, title, extraClass="") {
+    if (!items.length) return '<div class="house-gallery '+extraClass+'">🏠</div>';
+    const slides=items.map((item,index)=>'<div class="gallery-slide" data-gallery-slide="'+index+'" '+(index?'hidden':'')+'>'+item.html+'</div>').join("");
+    return '<div class="house-gallery '+extraClass+(items.length===1?' single':'')+'" data-gallery>'+slides+
+      '<button type="button" class="gallery-arrow prev" data-gallery-prev aria-label="الصورة السابقة">‹</button>'+
+      '<button type="button" class="gallery-arrow next" data-gallery-next aria-label="الصورة التالية">›</button>'+
+      '<span class="gallery-count" data-gallery-count>1 / '+items.length+'</span></div>';
+  }
+  function wireGalleries(root) {
+    root.querySelectorAll("[data-gallery]").forEach(gallery=>{
+      if(gallery.dataset.galleryReady)return;
+      gallery.dataset.galleryReady="1";
+      const slides=[...gallery.querySelectorAll("[data-gallery-slide]")];
+      let index=0,startX=0;
+      const show=next=>{
+        index=(next+slides.length)%slides.length;
+        slides.forEach((slide,i)=>slide.hidden=i!==index);
+        const count=gallery.querySelector("[data-gallery-count]");
+        if(count)count.textContent=(index+1)+" / "+slides.length;
+      };
+      gallery.querySelector("[data-gallery-prev]")?.addEventListener("click",e=>{e.stopPropagation();show(index-1)});
+      gallery.querySelector("[data-gallery-next]")?.addEventListener("click",e=>{e.stopPropagation();show(index+1)});
+      gallery.addEventListener("touchstart",e=>{startX=e.changedTouches[0].clientX},{passive:true});
+      gallery.addEventListener("touchend",e=>{const dx=e.changedTouches[0].clientX-startX;if(Math.abs(dx)>45)show(index+(dx<0?1:-1))},{passive:true});
+      gallery.querySelectorAll("img").forEach(img=>img.addEventListener("click",()=>window.open(img.currentSrc||img.src,"_blank","noopener,noreferrer")));
+      gallery.querySelectorAll("video").forEach(video=>video.addEventListener("click",()=>{if(video.paused)video.play();else video.pause()}));
+    });
+  }
+
   async function loadHouses() {
     if(currentUser) await client.rpc("expire_my_pending_bookings");
     const sequence = ++requestSequence;
@@ -1789,17 +1828,19 @@ function openAdminDemo(){
     }
 
     const cards = await Promise.all(normalized.map(async (h) => {
-      let imageHtml = "🏠";
-      const firstImage = h.images[0];
-      if (firstImage?.object_path) {
-        const { data: signed, error: signedError } = await client.storage
-          .from("listing-photos").createSignedUrl(firstImage.object_path, 900);
-        if (!signedError && signed?.signedUrl) {
-          imageHtml = firstImage.media_type === "video"
-            ? '<video src="' + safe(signed.signedUrl) + '" muted playsinline preload="metadata" style="width:100%;height:100%;object-fit:cover"></video>'
-            : '<img src="' + safe(signed.signedUrl) + '" alt="صورة ' + safe(h.title) + '">';
+      const mediaItems=[];
+      for(const media of h.images){
+        if(!media?.object_path)continue;
+        const {data:signed,error:signedError}=await client.storage.from("listing-photos").createSignedUrl(media.object_path,900);
+        if(!signedError&&signed?.signedUrl){
+          const url=safe(signed.signedUrl);
+          const html=media.media_type==="video"
+            ? '<video src="'+url+'" muted playsinline preload="metadata"></video>'
+            : '<img loading="lazy" src="'+url+'" alt="صورة '+safe(media.caption||h.title)+'">';
+          mediaItems.push({html});
         }
       }
+      const imageHtml=galleryMarkup(mediaItems,h.title);
       const stateText=h.has_vacancy?"متاح":"مكتمل العدد";
       const capacity=h.spots_available!==null&&h.spots_available!==undefined?'<span>🛏️ متبقي '+h.spots_available+' سرير</span>':"";
       const genderBadge=h.gender_type=== "male_students"?'<span class="listing-gender-badge male">👨‍🎓 طلاب</span>':h.gender_type==="female_students"?'<span class="listing-gender-badge female">👩‍🎓 طالبات</span>':"";
@@ -1808,6 +1849,7 @@ function openAdminDemo(){
 
     if (sequence !== requestSequence) return;
     list.innerHTML = cards.join("");
+    wireGalleries(list);
     list.querySelectorAll("[data-sakan-details]").forEach((button) => {
       button.addEventListener("click", () => window.sakanShowDetails(button.dataset.sakanDetails));
     });
@@ -1863,15 +1905,17 @@ function renderRoomBeds(h){
       const {data:myBookings}=await client.from("bookings").select("id,status,expires_at").eq("listing_id",h.id).eq("requester_id",currentUser.id).in("status",["pending","confirmed"]).order("requested_at",{ascending:false}).limit(1);
       h.my_booking=myBookings?.[0]||null;
     }
-    let gallery = "";
+    const detailMedia=[];
     for (const media of h.images) {
       const { data, error } = await client.storage.from("listing-photos").createSignedUrl(media.object_path, 3600);
       if (!error && data?.signedUrl) {
-        gallery += media.media_type === "video"
-          ? '<video controls playsinline preload="metadata" src="' + safe(data.signedUrl) + '"></video>'
-          : '<img loading="lazy" src="' + safe(data.signedUrl) + '" alt="' + safe(media.caption || h.title) + '">';
+        const url=safe(data.signedUrl);
+        detailMedia.push({html:media.media_type==="video"
+          ? '<video controls playsinline preload="metadata" src="'+url+'"></video>'
+          : '<img loading="lazy" src="'+url+'" alt="'+safe(media.caption||h.title)+'">'});
       }
     }
+    const gallery=galleryMarkup(detailMedia,h.title,"details-gallery");
     const amenities = h.amenities.length
       ? '<div class="details-tags">' + h.amenities.map(item => '<span>' + safe(item) + '</span>').join("") + '</div>'
       : '<p>لم تتم إضافة مميزات محددة.</p>';
@@ -1927,6 +1971,7 @@ function renderRoomBeds(h){
         await loadHouses();await window.sakanShowDetails(h.id);
       });
     });
+    wireGalleries($("detailsContent"));
     window.openModal("detailsModal");
   };
 
