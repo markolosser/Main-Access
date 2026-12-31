@@ -36,7 +36,7 @@ input,select,textarea{width:100%;padding:10px;border:1px solid var(--line);borde
 .draft-room-card{padding:13px;margin:10px 0;border:1px solid #83b8e844;border-radius:14px;background:#0d2039}.draft-room-head{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}.draft-room-head input{flex:1;min-width:150px}.draft-bed-list{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.draft-bed{display:flex;align-items:center;gap:7px;padding:8px 10px;border-radius:10px;background:#123d32;border:1px solid #39c98a;color:#b6ffdb}.draft-bed.occupied{background:#482832;border-color:#e45d6b;color:#ffd0d5}.draft-bed button{border:0;background:transparent;color:inherit;padding:0 3px;font-size:16px}.draft-room-actions{display:flex;gap:8px;flex-wrap:wrap}.draft-room-actions button{padding:7px 11px;font-size:12px}@media(max-width:600px){.draft-room-head{align-items:stretch}.draft-room-head input{width:100%}}</style>
 </head>
 <body>
-<header><div class="wrap top"><a class="logo" href="./">سَكَن.</a><div class="toolbar"><span class="muted" id="adminIdentity"></span><a href="./">العودة للموقع</a><button id="logoutBtn" class="secondary hidden">تسجيل الخروج</button></div></div></header>
+<header><div class="wrap top"><a class="logo" href="./">سَكَن.</a><div class="toolbar"><span class="muted" id="adminIdentity"></span><button id="adminNotificationBtn" class="secondary hidden" type="button">تفعيل إشعارات الحجوزات</button><a href="./">العودة للموقع</a><button id="logoutBtn" class="secondary hidden">تسجيل الخروج</button></div></div></header>
 <main class="wrap">
 <section id="loginSection" class="authbox">
  <div class="panel">
@@ -187,16 +187,23 @@ input,select,textarea{width:100%;padding:10px;border:1px solid var(--line);borde
 
  let isPasswordRecovery=new URLSearchParams(window.location.hash.slice(1)).get("type")==="recovery" || new URLSearchParams(window.location.search).get("flow")==="recovery";
  let activeUser=null,listingsCache=[],editingDistribution=null,editingListingId=null;
+ let adminBookingChannel=null;
  let draftRooms=[];
  const esc=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
  const date=value=>value?new Date(value).toLocaleDateString("ar-EG"):"—";
  const statusLabel=s=>({pending:"قيد المراجعة",published:"منشور",rejected:"مرفوض",archived:"مؤرشف"}[s]||s);const availabilityLabel=s=>({available:"متاح",negotiating:"تم التفاوض",rented:"تم البيع / التأجير",full:"مكتمل العدد",paused:"موقوف مؤقتًا"}[s]||"متاح");
  function message(text,error=false){$("loginMessage").textContent=text;$("loginMessage").style.color=error?"#ff9b9b":"var(--muted)"}
- function show(section){["loginSection","deniedSection","dashboardSection"].forEach(id=>$(id).classList.toggle("hidden",id!==section));$("logoutBtn").classList.toggle("hidden",section==="loginSection");}
+ function show(section){["loginSection","deniedSection","dashboardSection"].forEach(id=>$(id).classList.toggle("hidden",id!==section));$("logoutBtn").classList.toggle("hidden",section==="loginSection");$("adminNotificationBtn").classList.toggle("hidden",section==="loginSection");}
  function showRecoveryScreen(){isPasswordRecovery=true;$("recoveryPasswordBox").classList.remove("hidden");$("recoveryRequestBox").classList.add("hidden");show("loginSection");message("اكتب كلمة المرور الجديدة ثم احفظها.");}
  if(isPasswordRecovery)showRecoveryScreen();
  async function signOut(){await client.auth.signOut();activeUser=null;show("loginSection");$("adminIdentity").textContent=""}
  $("logoutBtn").addEventListener("click",signOut);$("deniedLogout").addEventListener("click",signOut);
+ $("adminNotificationBtn").addEventListener("click",async()=>{
+  if(!("Notification" in window)){alert("متصفحك لا يدعم إشعارات المتصفح.");return;}
+  const permission=await Notification.requestPermission();
+  if(permission==="granted")alert("تم تفعيل إشعارات طلبات الحجز للإدارة.");
+  else alert("لم يتم تفعيل الإشعارات.");
+ });
  $("forgotPasswordLink").addEventListener("click",e=>{e.preventDefault();$("recoveryRequestBox").classList.toggle("hidden");$("recoveryPasswordBox").classList.add("hidden");});
  $("recoveryRequestForm").addEventListener("submit",async e=>{
   e.preventDefault();const form=e.currentTarget;const btn=$("recoveryRequestSubmit");btn.disabled=true;message("جارٍ إرسال رابط الاستعادة...");
@@ -230,7 +237,19 @@ input,select,textarea{width:100%;padding:10px;border:1px solid var(--line);borde
   activeUser=data.session.user;$("adminIdentity").textContent=activeUser.email||"حساب مدير";
   const {data:roles,error:roleError}=await client.from("user_roles").select("role,created_at").eq("user_id",activeUser.id);
   if(roleError||!(roles||[]).some(r=>r.role==="admin")){show("deniedSection");return}
-  show("dashboardSection");await loadDashboard();
+  show("dashboardSection");
+  if(!adminBookingChannel){
+   adminBookingChannel=client.channel("admin-new-bookings")
+    .on("postgres_changes",{event:"INSERT",schema:"public",table:"bookings"},payload=>{
+     const note="وصل طلب حجز جديد إلى لوحة الإدارة.";
+     message(note);
+     if("Notification" in window&&Notification.permission==="granted"){
+      try{new Notification("طلب حجز جديد",{body:note,icon:"./assets/sakan-logo.jpg",tag:"booking-"+payload.new?.id});}catch(_){}
+     }
+     loadDashboard();
+    }).subscribe();
+  }
+  await loadDashboard();
  }
  async function loadDashboard(){
   await client.rpc("admin_expire_stale_bookings");
@@ -540,5 +559,10 @@ input,select,textarea{width:100%;padding:10px;border:1px solid var(--line);borde
  });
  if(!isPasswordRecovery)checkSession();
 })();
+</script>
+<script>
+if("serviceWorker" in navigator){
+ window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(()=>{}));
+}
 </script>
 </body></html>
